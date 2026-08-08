@@ -1,4 +1,4 @@
-package com.example.lambda;
+package com.apnasaurav.lambda;
 
 import com.amazonaws.services.lambda.runtime.Context;
 import com.amazonaws.services.lambda.runtime.RequestHandler;
@@ -45,12 +45,27 @@ import java.util.UUID;
 public class ApiHandler implements RequestHandler<APIGatewayV2HTTPEvent, APIGatewayV2HTTPResponse> {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final String TABLE_NAME = System.getenv("TABLE_NAME");
 
-    // Built once and reused across warm invocations.
-    private static final DynamoDbClient DDB = DynamoDbClient.builder()
-            .httpClient(UrlConnectionHttpClient.create())
-            .build();
+    private final DynamoDbClient ddb;
+    private final String tableName;
+
+    /** Production constructor used by the Lambda runtime. */
+    public ApiHandler() {
+        this(defaultClient(), System.getenv("TABLE_NAME"));
+    }
+
+    /** Injectable constructor for unit tests. */
+    ApiHandler(DynamoDbClient ddb, String tableName) {
+        this.ddb = ddb;
+        this.tableName = tableName;
+    }
+
+    private static DynamoDbClient defaultClient() {
+        // Built once and reused across warm invocations.
+        return DynamoDbClient.builder()
+                .httpClient(UrlConnectionHttpClient.create())
+                .build();
+    }
 
     @Override
     public APIGatewayV2HTTPResponse handleRequest(APIGatewayV2HTTPEvent event, Context context) {
@@ -78,7 +93,9 @@ public class ApiHandler implements RequestHandler<APIGatewayV2HTTPEvent, APIGate
             }
             return json(404, error("Not found: " + path));
         } catch (Exception e) {
-            context.getLogger().log("Unhandled error: " + e);
+            if (context != null && context.getLogger() != null) {
+                context.getLogger().log("Unhandled error: " + e);
+            }
             return json(500, error("Internal server error"));
         }
     }
@@ -92,10 +109,7 @@ public class ApiHandler implements RequestHandler<APIGatewayV2HTTPEvent, APIGate
     }
 
     private APIGatewayV2HTTPResponse createItem(APIGatewayV2HTTPEvent event) throws Exception {
-        String body = event.getBody();
-        if (Boolean.TRUE.equals(event.getIsBase64Encoded()) && body != null) {
-            body = new String(Base64.getDecoder().decode(body));
-        }
+        String body = decodeBody(event);
         if (body == null || body.isBlank()) {
             return json(400, error("Request body is required (JSON)"));
         }
@@ -115,7 +129,7 @@ public class ApiHandler implements RequestHandler<APIGatewayV2HTTPEvent, APIGate
         item.put("payload", AttributeValue.fromS(MAPPER.writeValueAsString(parsed)));
         item.put("createdAt", AttributeValue.fromS(createdAt));
 
-        DDB.putItem(PutItemRequest.builder().tableName(TABLE_NAME).item(item).build());
+        ddb.putItem(PutItemRequest.builder().tableName(tableName).item(item).build());
 
         ObjectNode n = MAPPER.createObjectNode();
         n.put("id", id);
@@ -128,8 +142,8 @@ public class ApiHandler implements RequestHandler<APIGatewayV2HTTPEvent, APIGate
         if (id == null || id.isBlank()) {
             return json(400, error("Item id is required"));
         }
-        GetItemResponse resp = DDB.getItem(GetItemRequest.builder()
-                .tableName(TABLE_NAME)
+        GetItemResponse resp = ddb.getItem(GetItemRequest.builder()
+                .tableName(tableName)
                 .key(Map.of("id", AttributeValue.fromS(id)))
                 .build());
 
@@ -144,10 +158,7 @@ public class ApiHandler implements RequestHandler<APIGatewayV2HTTPEvent, APIGate
             return json(400, error("Item id is required"));
         }
 
-        String body = event.getBody();
-        if (Boolean.TRUE.equals(event.getIsBase64Encoded()) && body != null) {
-            body = new String(Base64.getDecoder().decode(body));
-        }
+        String body = decodeBody(event);
         if (body == null || body.isBlank()) {
             return json(400, error("Request body is required (JSON)"));
         }
@@ -161,8 +172,8 @@ public class ApiHandler implements RequestHandler<APIGatewayV2HTTPEvent, APIGate
 
         String updatedAt = Instant.now().toString();
         try {
-            DDB.updateItem(UpdateItemRequest.builder()
-                    .tableName(TABLE_NAME)
+            ddb.updateItem(UpdateItemRequest.builder()
+                    .tableName(tableName)
                     .key(Map.of("id", AttributeValue.fromS(id)))
                     .conditionExpression("attribute_exists(id)")
                     .updateExpression("SET payload = :p, updatedAt = :u")
@@ -186,8 +197,8 @@ public class ApiHandler implements RequestHandler<APIGatewayV2HTTPEvent, APIGate
             return json(400, error("Item id is required"));
         }
         try {
-            DDB.deleteItem(DeleteItemRequest.builder()
-                    .tableName(TABLE_NAME)
+            ddb.deleteItem(DeleteItemRequest.builder()
+                    .tableName(tableName)
                     .key(Map.of("id", AttributeValue.fromS(id)))
                     .conditionExpression("attribute_exists(id)")
                     .build());
@@ -201,8 +212,8 @@ public class ApiHandler implements RequestHandler<APIGatewayV2HTTPEvent, APIGate
     }
 
     private APIGatewayV2HTTPResponse listItems() throws Exception {
-        ScanResponse resp = DDB.scan(ScanRequest.builder()
-                .tableName(TABLE_NAME)
+        ScanResponse resp = ddb.scan(ScanRequest.builder()
+                .tableName(tableName)
                 .limit(50)
                 .build());
 
@@ -214,6 +225,14 @@ public class ApiHandler implements RequestHandler<APIGatewayV2HTTPEvent, APIGate
         root.put("count", arr.size());
         root.set("items", arr);
         return json(200, root);
+    }
+
+    private String decodeBody(APIGatewayV2HTTPEvent event) {
+        String body = event.getBody();
+        if (Boolean.TRUE.equals(event.getIsBase64Encoded()) && body != null) {
+            return new String(Base64.getDecoder().decode(body));
+        }
+        return body;
     }
 
     private ObjectNode toJson(Map<String, AttributeValue> item) throws Exception {

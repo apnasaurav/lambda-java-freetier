@@ -1,13 +1,31 @@
 # lambda-java-freetier
 
-Minimal, framework-free Java 21 AWS Lambda REST API exposed through a **public Lambda Function URL** (no API Gateway). Designed to stay inside the AWS Always Free Tier (1M requests + 400,000 GB-seconds/month).
+[![Deploy to AWS Lambda](https://github.com/apnasaurav/lambda-java-freetier/actions/workflows/deploy.yml/badge.svg)](https://github.com/apnasaurav/lambda-java-freetier/actions/workflows/deploy.yml)
+[![Java 21](https://img.shields.io/badge/Java-21-orange)](https://openjdk.org/projects/jdk/21/)
+[![AWS Lambda](https://img.shields.io/badge/AWS-Lambda-FF9900?logo=awslambda&logoColor=white)](https://aws.amazon.com/lambda/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+Minimal, framework-free **Java 21** AWS Lambda REST API exposed through a **public Lambda Function URL** (no API Gateway) and backed by **DynamoDB**. Ships with a full **CRUD** items API, **unit tests**, and **CI/CD** (GitHub Actions → OIDC → SAM), all inside the AWS Always Free Tier.
+
+## Architecture
+```
+        HTTPS (public)
+Client ───────────────▶ Lambda Function URL ──▶ AWS Lambda (Java 21, arm64)
+                          AuthType: NONE            │  ApiHandler (router)
+                                                    ▼
+                                              Amazon DynamoDB
+                                          (lambda-java-freetier-items)
+
+CI/CD:  git push main ─▶ GitHub Actions ─▶ OIDC assume-role (no stored keys) ─▶ sam deploy
+```
 
 ## Why this design
 - **No Spring Boot** — plain `aws-lambda-java-core` + `aws-lambda-java-events`, so memory overhead and cold starts stay small.
-- **Function URL, AuthType: NONE** — a permanently free public HTTPS endpoint; avoids API Gateway request charges.
+- **Function URL, AuthType: NONE** — a permanently free public HTTPS endpoint; avoids API Gateway request charges. See [Security](#security) for the tradeoff.
 - **DynamoDB (SimpleTable, 5/5 provisioned)** — persistence that stays inside the DynamoDB Always Free Tier (25 GB + 25 RCU/25 WCU).
 - **arm64 (Graviton)** — cheaper and free-tier eligible; the shaded JAR is architecture-independent.
 - **Lightweight DynamoDB client** — AWS SDK v2 with the `url-connection-client` (apache + netty excluded) to slim the JAR and cut cold-start time.
+- **Tested & injectable** — the handler takes an injectable `DynamoDbClient`, so routes are covered by fast JUnit 5 + Mockito unit tests (no AWS calls).
 
 ## API
 | Method | Path          | Description                                  | Success |
@@ -24,12 +42,14 @@ Minimal, framework-free Java 21 AWS Lambda REST API exposed through a **public L
 pom.xml                                  # deps + maven-shade-plugin (fat JAR)
 template.yaml                            # AWS SAM: Function + Function URL + DynamoDB table
 infra/github-oidc.yaml                   # OIDC provider + CI/CD deploy role
-src/main/java/com/example/lambda/ApiHandler.java
+src/main/java/com/apnasaurav/lambda/ApiHandler.java
+src/test/java/com/apnasaurav/lambda/ApiHandlerTest.java
 ```
 
-## Build
+## Build & test
 ```bash
-mvn clean package        # produces target/lambda-java-freetier.jar (fat/shadow JAR)
+mvn clean package        # runs unit tests, then produces target/lambda-java-freetier.jar (fat JAR)
+mvn test                 # run the JUnit 5 test suite only
 ```
 
 ## Deploy (AWS SAM CLI)
@@ -44,6 +64,10 @@ The stack output `FunctionUrl` is your public endpoint.
 > `dynamodb:CreateTable` and friends.
 
 ## Try it (create, then read)
+> **Live demo:** the deployed base URL is
+> `https://xqnomfnf5mrvym7dqmhj2l34k40oyqvt.lambda-url.eu-north-1.on.aws`
+> — swap it into the examples below (or use the Postman collection in `postman/`).
+
 Create an item:
 ```bash
 curl -X POST "https://<your-id>.lambda-url.<region>.on.aws/items" \
@@ -80,3 +104,15 @@ curl -X DELETE "https://<your-id>.lambda-url.<region>.on.aws/items/<id>"
 ## Free-tier notes
 - Function URLs themselves are free; you pay only for Lambda requests + compute (both covered by the Always Free Tier).
 - The DynamoDB table uses 5/5 provisioned capacity, well within the always-free 25 RCU/25 WCU + 25 GB.
+- A `$0.01` AWS Budget alert is configured as a billing safety net.
+
+## Security
+This demo uses a **public Function URL with `AuthType: NONE`** so it can be tried without credentials. That is intentional for a portfolio/demo, but for a production workload you would add one of:
+- **IAM auth** (`AuthType: AWS_IAM`) + SigV4-signed requests, or
+- an **API key / Cognito / Lambda authorizer** in front (via API Gateway), and
+- **input size limits, rate limiting/WAF, and request validation** on write paths.
+
+The write endpoints already validate JSON and use a DynamoDB `attribute_exists(id)` condition so update/delete return `404` (not silent success) for missing items.
+
+## License
+Released under the [MIT License](LICENSE).

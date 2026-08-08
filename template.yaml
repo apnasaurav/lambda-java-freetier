@@ -30,7 +30,7 @@ Resources:
       Runtime: java21
       # Fat JAR produced by maven-shade-plugin (mvn package)
       CodeUri: target/lambda-java-freetier.jar
-      Handler: com.example.lambda.ApiHandler::handleRequest
+      Handler: com.apnasaurav.lambda.ApiHandler::handleRequest
       MemorySize: 256
       Environment:
         Variables:
