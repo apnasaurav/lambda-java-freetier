@@ -6,79 +6,167 @@ import com.amazonaws.services.lambda.runtime.events.APIGatewayV2HTTPEvent;
 import com.amazonaws.services.lambda.runtime.events.APIGatewayV2HTTPResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
+import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
+import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.ScanRequest;
+import software.amazon.awssdk.services.dynamodb.model.ScanResponse;
 
+import java.time.Instant;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 /**
- * Native AWS Lambda handler for a Function URL (payload format v2).
+ * Native AWS Lambda handler (Function URL v2) backed by DynamoDB.
  *
- * <p>Handles a GET request: reads query parameters, parses an optional JSON
- * string, and returns a structured HTTP 200 JSON payload. No framework is used
- * to keep the memory footprint small and cold starts fast.</p>
+ * <p>Routes:</p>
+ * <ul>
+ *   <li>POST /items        - create an item from the JSON request body</li>
+ *   <li>GET  /items/{id}   - fetch a single item by id</li>
+ *   <li>GET  /items        - list items (up to 50)</li>
+ *   <li>GET  /             - usage info</li>
+ * </ul>
+ *
+ * <p>No framework is used to keep memory and cold starts low. The DynamoDB
+ * client uses the lightweight URL-connection HTTP client.</p>
  */
 public class ApiHandler implements RequestHandler<APIGatewayV2HTTPEvent, APIGatewayV2HTTPResponse> {
 
-    // ObjectMapper is thread-safe and expensive to build, so create it once
-    // and reuse it across warm invocations.
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final String TABLE_NAME = System.getenv("TABLE_NAME");
+
+    // Built once and reused across warm invocations.
+    private static final DynamoDbClient DDB = DynamoDbClient.builder()
+            .httpClient(UrlConnectionHttpClient.create())
+            .build();
 
     @Override
     public APIGatewayV2HTTPResponse handleRequest(APIGatewayV2HTTPEvent event, Context context) {
         try {
-            String method = event.getRequestContext() != null
-                    && event.getRequestContext().getHttp() != null
-                    ? event.getRequestContext().getHttp().getMethod()
-                    : "UNKNOWN";
-
-            if (!"GET".equalsIgnoreCase(method)) {
-                return jsonResponse(405, error("Method " + method + " not allowed; use GET"));
+            String method = event.getRequestContext().getHttp().getMethod();
+            String path = event.getRawPath() == null ? "/" : event.getRawPath();
+            if (path.length() > 1 && path.endsWith("/")) {
+                path = path.substring(0, path.length() - 1);
             }
 
-            Map<String, String> queryParams = event.getQueryStringParameters() != null
-                    ? event.getQueryStringParameters()
-                    : Map.of();
-
-            String name = queryParams.getOrDefault("name", "world");
-
-            // Parse a basic JSON string (e.g. ?payload={"role":"admin"}); tolerate absence/garbage.
-            JsonNode parsedPayload = parseJson(queryParams.get("payload"));
-
-            ObjectNode body = MAPPER.createObjectNode();
-            body.put("message", "Hello, " + name + "!");
-            body.put("method", method);
-            body.set("queryParameters", MAPPER.valueToTree(queryParams));
-            body.set("parsedPayload", parsedPayload);
-            body.put("requestId", context.getAwsRequestId());
-
-            return jsonResponse(200, body);
+            if (path.equals("/")) {
+                return info(method);
+            }
+            if (path.equals("/items")) {
+                if (method.equalsIgnoreCase("POST")) return createItem(event);
+                if (method.equalsIgnoreCase("GET")) return listItems();
+                return json(405, error("Use POST to create or GET to list items"));
+            }
+            if (path.startsWith("/items/")) {
+                String id = path.substring("/items/".length());
+                if (method.equalsIgnoreCase("GET")) return getItem(id);
+                return json(405, error("Use GET to fetch an item by id"));
+            }
+            return json(404, error("Not found: " + path));
         } catch (Exception e) {
             context.getLogger().log("Unhandled error: " + e);
-            return jsonResponse(500, error("Internal server error"));
+            return json(500, error("Internal server error"));
         }
     }
 
-    private JsonNode parseJson(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return MAPPER.nullNode();
+    private APIGatewayV2HTTPResponse info(String method) {
+        ObjectNode n = MAPPER.createObjectNode();
+        n.put("message", "Items API");
+        n.put("usage", "POST /items (JSON body) to create, GET /items/{id} to read, GET /items to list");
+        n.put("method", method);
+        return json(200, n);
+    }
+
+    private APIGatewayV2HTTPResponse createItem(APIGatewayV2HTTPEvent event) throws Exception {
+        String body = event.getBody();
+        if (Boolean.TRUE.equals(event.getIsBase64Encoded()) && body != null) {
+            body = new String(Base64.getDecoder().decode(body));
         }
+        if (body == null || body.isBlank()) {
+            return json(400, error("Request body is required (JSON)"));
+        }
+
+        JsonNode parsed;
         try {
-            return MAPPER.readTree(raw);
+            parsed = MAPPER.readTree(body);
         } catch (Exception e) {
-            ObjectNode node = MAPPER.createObjectNode();
-            node.put("error", "invalid JSON in 'payload' parameter");
-            return node;
+            return json(400, error("Request body must be valid JSON"));
         }
+
+        String id = UUID.randomUUID().toString();
+        String createdAt = Instant.now().toString();
+
+        Map<String, AttributeValue> item = new HashMap<>();
+        item.put("id", AttributeValue.fromS(id));
+        item.put("payload", AttributeValue.fromS(MAPPER.writeValueAsString(parsed)));
+        item.put("createdAt", AttributeValue.fromS(createdAt));
+
+        DDB.putItem(PutItemRequest.builder().tableName(TABLE_NAME).item(item).build());
+
+        ObjectNode n = MAPPER.createObjectNode();
+        n.put("id", id);
+        n.set("payload", parsed);
+        n.put("createdAt", createdAt);
+        return json(201, n);
+    }
+
+    private APIGatewayV2HTTPResponse getItem(String id) throws Exception {
+        if (id == null || id.isBlank()) {
+            return json(400, error("Item id is required"));
+        }
+        GetItemResponse resp = DDB.getItem(GetItemRequest.builder()
+                .tableName(TABLE_NAME)
+                .key(Map.of("id", AttributeValue.fromS(id)))
+                .build());
+
+        if (!resp.hasItem() || resp.item().isEmpty()) {
+            return json(404, error("No item found with id: " + id));
+        }
+        return json(200, toJson(resp.item()));
+    }
+
+    private APIGatewayV2HTTPResponse listItems() throws Exception {
+        ScanResponse resp = DDB.scan(ScanRequest.builder()
+                .tableName(TABLE_NAME)
+                .limit(50)
+                .build());
+
+        ArrayNode arr = MAPPER.createArrayNode();
+        for (Map<String, AttributeValue> it : resp.items()) {
+            arr.add(toJson(it));
+        }
+        ObjectNode root = MAPPER.createObjectNode();
+        root.put("count", arr.size());
+        root.set("items", arr);
+        return json(200, root);
+    }
+
+    private ObjectNode toJson(Map<String, AttributeValue> item) throws Exception {
+        ObjectNode n = MAPPER.createObjectNode();
+        n.put("id", item.get("id").s());
+        if (item.containsKey("payload")) {
+            n.set("payload", MAPPER.readTree(item.get("payload").s()));
+        }
+        if (item.containsKey("createdAt")) {
+            n.put("createdAt", item.get("createdAt").s());
+        }
+        return n;
     }
 
     private ObjectNode error(String message) {
-        ObjectNode node = MAPPER.createObjectNode();
-        node.put("error", message);
-        return node;
+        ObjectNode n = MAPPER.createObjectNode();
+        n.put("error", message);
+        return n;
     }
 
-    private APIGatewayV2HTTPResponse jsonResponse(int status, JsonNode body) {
+    private APIGatewayV2HTTPResponse json(int status, JsonNode body) {
         Map<String, String> headers = new HashMap<>();
         headers.put("Content-Type", "application/json");
 

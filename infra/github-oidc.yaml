@@ -85,6 +85,19 @@ Resources:
                 Effect: Allow
                 Action: lambda:*
                 Resource: '*'
+              - Sid: DynamoDBManage
+                Effect: Allow
+                Action:
+                  - dynamodb:CreateTable
+                  - dynamodb:DeleteTable
+                  - dynamodb:DescribeTable
+                  - dynamodb:UpdateTable
+                  - dynamodb:DescribeTimeToLive
+                  - dynamodb:DescribeContinuousBackups
+                  - dynamodb:ListTagsOfResource
+                  - dynamodb:TagResource
+                  - dynamodb:UntagResource
+                Resource: '*'
               - Sid: IAMForLambdaRole
                 Effect: Allow
                 Action:

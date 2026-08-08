@@ -10,6 +10,19 @@ Globals:
     MemorySize: 256
 
 Resources:
+  # DynamoDB table storing items. Provisioned 5/5 stays within the
+  # Always-Free 25 RCU + 25 WCU allowance (aggregated per account).
+  ItemsTable:
+    Type: AWS::Serverless::SimpleTable
+    Properties:
+      TableName: lambda-java-freetier-items
+      PrimaryKey:
+        Name: id
+        Type: String
+      ProvisionedThroughput:
+        ReadCapacityUnits: 5
+        WriteCapacityUnits: 5
+
   ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -19,6 +32,13 @@ Resources:
       CodeUri: target/lambda-java-freetier.jar
       Handler: com.example.lambda.ApiHandler::handleRequest
       MemorySize: 256
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ItemsTable
+      Policies:
+        # Grants the function CRUD access to just this table.
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ItemsTable
       # NOTE: ReservedConcurrentExecutions is intentionally omitted.
       # New AWS accounts have an account-wide concurrency limit of 10, which
       # already acts as a hard safety cap. Reserving concurrency on a brand-new
@@ -38,3 +58,6 @@ Outputs:
   FunctionName:
     Description: Deployed Lambda function name
     Value: !Ref ApiFunction
+  ItemsTableName:
+    Description: DynamoDB table storing items
+    Value: !Ref ItemsTable
