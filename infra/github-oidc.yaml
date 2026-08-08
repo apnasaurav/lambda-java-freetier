@@ -54,7 +54,11 @@ Resources:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
               StringLike:
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOrg}/${RepoName}:*
+                token.actions.githubusercontent.com:sub:
+                  # This account emits immutable OIDC subjects: repo:<login>@<ownerId>/<repo>@<repoId>:...
+                  - !Sub repo:${GitHubOrg}@*/${RepoName}@*:*
+                  # Also accept the classic format for portability.
+                  - !Sub repo:${GitHubOrg}/${RepoName}:*
       Policies:
         - PolicyName: sam-deploy-permissions
           PolicyDocument:
