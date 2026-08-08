@@ -1,0 +1,40 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Minimal native Java 21 Lambda REST API exposed via a public Function URL.
+  Designed to stay inside the AWS Always Free Tier.
+
+Globals:
+  Function:
+    Timeout: 10
+    MemorySize: 256
+
+Resources:
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: lambda-java-freetier
+      Runtime: java21
+      # Fat JAR produced by maven-shade-plugin (mvn package)
+      CodeUri: target/lambda-java-freetier.jar
+      Handler: com.example.lambda.ApiHandler::handleRequest
+      MemorySize: 256
+      # NOTE: ReservedConcurrentExecutions is intentionally omitted.
+      # New AWS accounts have an account-wide concurrency limit of 10, which
+      # already acts as a hard safety cap. Reserving concurrency on a brand-new
+      # account fails because it would drop unreserved concurrency below 10.
+      # Once your account limit is raised, you can add e.g.:
+      #   ReservedConcurrentExecutions: 5
+      Architectures:
+        - arm64
+      # Native public Function URL (no API Gateway) with open auth.
+      FunctionUrlConfig:
+        AuthType: NONE
+
+Outputs:
+  FunctionUrl:
+    Description: Public HTTPS endpoint for the Lambda Function URL
+    Value: !GetAtt ApiFunctionUrl.FunctionUrl
+  FunctionName:
+    Description: Deployed Lambda function name
+    Value: !Ref ApiFunction

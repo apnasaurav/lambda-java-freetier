@@ -1,0 +1,18 @@
+# Maven / build output
+target/
+
+# SAM
+.aws-sam/
+samconfig.toml
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+
+# OS
+.DS_Store
+Thumbs.db
