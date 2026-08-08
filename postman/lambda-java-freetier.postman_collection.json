@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "lambda-java-freetier API",
-    "description": "Test requests for the native Java 21 AWS Lambda REST API (Function URL). Uses a collection variable {{baseUrl}} so you can point it at any deployment.",
+    "description": "Test requests for the native Java 21 AWS Lambda REST API (Function URL) backed by DynamoDB. Run the requests in order: 'Create item' saves the returned id into {{itemId}}, then 'Get item by id' reads it back. Uses {{baseUrl}} so you can point it at any deployment.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -9,11 +9,16 @@
       "key": "baseUrl",
       "value": "https://xqnomfnf5mrvym7dqmhj2l34k40oyqvt.lambda-url.eu-north-1.on.aws",
       "type": "string"
+    },
+    {
+      "key": "itemId",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
     {
-      "name": "1. Basic GET (no params)",
+      "name": "1. Info (GET /)",
       "request": {
         "method": "GET",
         "header": [],
@@ -22,7 +27,7 @@
           "host": [ "{{baseUrl}}" ],
           "path": [ "" ]
         },
-        "description": "Expect 200 with message 'Hello, world!' and parsedPayload null."
+        "description": "Expect 200 with usage info for the items API."
       },
       "event": [
         {
@@ -32,114 +37,29 @@
             "exec": [
               "pm.test('status is 200', () => pm.response.to.have.status(200));",
               "const b = pm.response.json();",
-              "pm.test(\"message is Hello, world!\", () => pm.expect(b.message).to.eql('Hello, world!'));",
-              "pm.test('parsedPayload is null', () => pm.expect(b.parsedPayload).to.eql(null));"
+              "pm.test('message is Items API', () => pm.expect(b.message).to.eql('Items API'));"
             ]
           }
         }
       ]
     },
     {
-      "name": "2. GET with name",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/?name=Saurav",
-          "host": [ "{{baseUrl}}" ],
-          "path": [ "" ],
-          "query": [
-            { "key": "name", "value": "Saurav" }
-          ]
-        },
-        "description": "Expect 200 with message 'Hello, Saurav!'."
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status is 200', () => pm.response.to.have.status(200));",
-              "const b = pm.response.json();",
-              "pm.test(\"message is Hello, Saurav!\", () => pm.expect(b.message).to.eql('Hello, Saurav!'));",
-              "pm.test('name echoed', () => pm.expect(b.queryParameters.name).to.eql('Saurav'));"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "3. GET with name + JSON payload",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/?name=Saurav&payload={\"role\":\"admin\",\"level\":3}",
-          "host": [ "{{baseUrl}}" ],
-          "path": [ "" ],
-          "query": [
-            { "key": "name", "value": "Saurav" },
-            { "key": "payload", "value": "{\"role\":\"admin\",\"level\":3}" }
-          ]
-        },
-        "description": "Expect 200; the payload string is parsed into parsedPayload as a JSON object."
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status is 200', () => pm.response.to.have.status(200));",
-              "const b = pm.response.json();",
-              "pm.test('parsedPayload.role is admin', () => pm.expect(b.parsedPayload.role).to.eql('admin'));",
-              "pm.test('parsedPayload.level is 3', () => pm.expect(b.parsedPayload.level).to.eql(3));"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "4. GET with invalid JSON payload",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/?payload=not-json",
-          "host": [ "{{baseUrl}}" ],
-          "path": [ "" ],
-          "query": [
-            { "key": "payload", "value": "not-json" }
-          ]
-        },
-        "description": "Expect 200; parsedPayload reports an 'invalid JSON' error object (tolerant parsing)."
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('status is 200', () => pm.response.to.have.status(200));",
-              "const b = pm.response.json();",
-              "pm.test('reports invalid JSON', () => pm.expect(b.parsedPayload.error).to.include('invalid JSON'));"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "5. POST (should be rejected 405)",
+      "name": "2. Create item (POST /items)",
       "request": {
         "method": "POST",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/",
-          "host": [ "{{baseUrl}}" ],
-          "path": [ "" ]
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Saurav\",\n  \"role\": \"admin\",\n  \"level\": 3\n}"
         },
-        "description": "Expect 405 Method Not Allowed since the handler only accepts GET."
+        "url": {
+          "raw": "{{baseUrl}}/items",
+          "host": [ "{{baseUrl}}" ],
+          "path": [ "items" ]
+        },
+        "description": "Create an item from the JSON body. Expect 201 with a generated id; the id is saved into the {{itemId}} collection variable for the next request."
       },
       "event": [
         {
@@ -147,9 +67,124 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('status is 405', () => pm.response.to.have.status(405));",
+              "pm.test('status is 201', () => pm.response.to.have.status(201));",
               "const b = pm.response.json();",
-              "pm.test('error mentions not allowed', () => pm.expect(b.error).to.include('not allowed'));"
+              "pm.test('has id', () => pm.expect(b.id).to.be.a('string').and.not.empty);",
+              "pm.test('payload echoed', () => pm.expect(b.payload.role).to.eql('admin'));",
+              "pm.test('has createdAt', () => pm.expect(b.createdAt).to.be.a('string'));",
+              "pm.collectionVariables.set('itemId', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Get item by id (GET /items/{id})",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/items/{{itemId}}",
+          "host": [ "{{baseUrl}}" ],
+          "path": [ "items", "{{itemId}}" ]
+        },
+        "description": "Read back the item created in the previous request using {{itemId}}. Expect 200 with the same payload."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('id matches created', () => pm.expect(b.id).to.eql(pm.collectionVariables.get('itemId')));",
+              "pm.test('payload persisted', () => pm.expect(b.payload.role).to.eql('admin'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. List items (GET /items)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/items",
+          "host": [ "{{baseUrl}}" ],
+          "path": [ "items" ]
+        },
+        "description": "List items (up to 50). Expect 200 with a count and items array."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('has items array', () => pm.expect(b.items).to.be.an('array'));",
+              "pm.test('count matches items length', () => pm.expect(b.count).to.eql(b.items.length));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Get missing item (GET /items/does-not-exist)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/items/does-not-exist",
+          "host": [ "{{baseUrl}}" ],
+          "path": [ "items", "does-not-exist" ]
+        },
+        "description": "Expect 404 when the id does not exist."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 404', () => pm.response.to.have.status(404));",
+              "const b = pm.response.json();",
+              "pm.test('reports not found', () => pm.expect(b.error).to.include('No item found'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Create with invalid JSON (POST /items)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "not-json"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/items",
+          "host": [ "{{baseUrl}}" ],
+          "path": [ "items" ]
+        },
+        "description": "Expect 400 when the body is not valid JSON."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 400', () => pm.response.to.have.status(400));",
+              "const b = pm.response.json();",
+              "pm.test('reports invalid JSON', () => pm.expect(b.error).to.include('valid JSON'));"
             ]
           }
         }

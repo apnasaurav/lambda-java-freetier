@@ -5,13 +5,23 @@ Minimal, framework-free Java 21 AWS Lambda REST API exposed through a **public L
 ## Why this design
 - **No Spring Boot** — plain `aws-lambda-java-core` + `aws-lambda-java-events`, so memory overhead and cold starts stay small.
 - **Function URL, AuthType: NONE** — a permanently free public HTTPS endpoint; avoids API Gateway request charges.
-- **256 MB memory + `ReservedConcurrentExecutions: 5`** — efficient footprint and a hard concurrency cap so a traffic loop/spike can never blow past the free tier.
+- **DynamoDB (SimpleTable, 5/5 provisioned)** — persistence that stays inside the DynamoDB Always Free Tier (25 GB + 25 RCU/25 WCU).
 - **arm64 (Graviton)** — cheaper and free-tier eligible; the shaded JAR is architecture-independent.
+- **Lightweight DynamoDB client** — AWS SDK v2 with the `url-connection-client` (apache + netty excluded) to slim the JAR and cut cold-start time.
+
+## API
+| Method | Path          | Description                                  | Success |
+|--------|---------------|----------------------------------------------|---------|
+| POST   | `/items`      | Create an item from the JSON request body    | 201     |
+| GET    | `/items/{id}` | Fetch a single item by id                    | 200     |
+| GET    | `/items`      | List items (up to 50)                        | 200     |
+| GET    | `/`           | Usage info                                   | 200     |
 
 ## Project structure
 ```
 pom.xml                                  # deps + maven-shade-plugin (fat JAR)
-template.yaml                            # AWS SAM: Function + Function URL
+template.yaml                            # AWS SAM: Function + Function URL + DynamoDB table
+infra/github-oidc.yaml                   # OIDC provider + CI/CD deploy role
 src/main/java/com/example/lambda/ApiHandler.java
 ```
 
@@ -26,21 +36,35 @@ sam deploy --guided      # first time; then `sam deploy`
 ```
 The stack output `FunctionUrl` is your public endpoint.
 
-## Try it
+> CI/CD pushes to `main` deploy automatically via GitHub Actions OIDC. Because
+> the deploy role now also creates the DynamoDB table, redeploy the OIDC stack
+> (`infra/github-oidc.yaml`) once after pulling DynamoDB changes so the role has
+> `dynamodb:CreateTable` and friends.
+
+## Try it (create, then read)
+Create an item:
 ```bash
-curl "https://<your-id>.lambda-url.<region>.on.aws/?name=Saurav&payload=%7B%22role%22%3A%22admin%22%7D"
+curl -X POST "https://<your-id>.lambda-url.<region>.on.aws/items" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Saurav","role":"admin"}'
 ```
-Response:
+Response (`201 Created`):
 ```json
 {
-  "message": "Hello, Saurav!",
-  "method": "GET",
-  "queryParameters": { "name": "Saurav", "payload": "{\"role\":\"admin\"}" },
-  "parsedPayload": { "role": "admin" },
-  "requestId": "..."
+  "id": "6f1c2e0a-...-b3d9",
+  "payload": { "name": "Saurav", "role": "admin" },
+  "createdAt": "2026-08-08T21:00:00Z"
 }
+```
+Read it back with the returned `id`:
+```bash
+curl "https://<your-id>.lambda-url.<region>.on.aws/items/<id>"
+```
+List items:
+```bash
+curl "https://<your-id>.lambda-url.<region>.on.aws/items"
 ```
 
 ## Free-tier notes
 - Function URLs themselves are free; you pay only for Lambda requests + compute (both covered by the Always Free Tier).
-- The `ReservedConcurrentExecutions: 5` cap is your billing safety net — lower/raise it to taste.
+- The DynamoDB table uses 5/5 provisioned capacity, well within the always-free 25 RCU/25 WCU + 25 GB.
