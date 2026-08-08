@@ -11,11 +11,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
+import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
+import software.amazon.awssdk.services.dynamodb.model.DeleteItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.ScanRequest;
 import software.amazon.awssdk.services.dynamodb.model.ScanResponse;
+import software.amazon.awssdk.services.dynamodb.model.UpdateItemRequest;
 
 import java.time.Instant;
 import java.util.Base64;
@@ -28,10 +31,12 @@ import java.util.UUID;
  *
  * <p>Routes:</p>
  * <ul>
- *   <li>POST /items        - create an item from the JSON request body</li>
- *   <li>GET  /items/{id}   - fetch a single item by id</li>
- *   <li>GET  /items        - list items (up to 50)</li>
- *   <li>GET  /             - usage info</li>
+ *   <li>POST   /items        - create an item from the JSON request body</li>
+ *   <li>GET    /items/{id}   - fetch a single item by id</li>
+ *   <li>PUT    /items/{id}   - replace an existing item's payload</li>
+ *   <li>DELETE /items/{id}   - delete an item by id</li>
+ *   <li>GET    /items        - list items (up to 50)</li>
+ *   <li>GET    /             - usage info</li>
  * </ul>
  *
  * <p>No framework is used to keep memory and cold starts low. The DynamoDB
@@ -67,7 +72,9 @@ public class ApiHandler implements RequestHandler<APIGatewayV2HTTPEvent, APIGate
             if (path.startsWith("/items/")) {
                 String id = path.substring("/items/".length());
                 if (method.equalsIgnoreCase("GET")) return getItem(id);
-                return json(405, error("Use GET to fetch an item by id"));
+                if (method.equalsIgnoreCase("PUT")) return updateItem(id, event);
+                if (method.equalsIgnoreCase("DELETE")) return deleteItem(id);
+                return json(405, error("Use GET, PUT or DELETE on an item by id"));
             }
             return json(404, error("Not found: " + path));
         } catch (Exception e) {
@@ -79,7 +86,7 @@ public class ApiHandler implements RequestHandler<APIGatewayV2HTTPEvent, APIGate
     private APIGatewayV2HTTPResponse info(String method) {
         ObjectNode n = MAPPER.createObjectNode();
         n.put("message", "Items API");
-        n.put("usage", "POST /items (JSON body) to create, GET /items/{id} to read, GET /items to list");
+        n.put("usage", "POST /items (JSON body) to create, GET /items/{id} to read, PUT /items/{id} to update, DELETE /items/{id} to delete, GET /items to list");
         n.put("method", method);
         return json(200, n);
     }
@@ -130,6 +137,67 @@ public class ApiHandler implements RequestHandler<APIGatewayV2HTTPEvent, APIGate
             return json(404, error("No item found with id: " + id));
         }
         return json(200, toJson(resp.item()));
+    }
+
+    private APIGatewayV2HTTPResponse updateItem(String id, APIGatewayV2HTTPEvent event) throws Exception {
+        if (id == null || id.isBlank()) {
+            return json(400, error("Item id is required"));
+        }
+
+        String body = event.getBody();
+        if (Boolean.TRUE.equals(event.getIsBase64Encoded()) && body != null) {
+            body = new String(Base64.getDecoder().decode(body));
+        }
+        if (body == null || body.isBlank()) {
+            return json(400, error("Request body is required (JSON)"));
+        }
+
+        JsonNode parsed;
+        try {
+            parsed = MAPPER.readTree(body);
+        } catch (Exception e) {
+            return json(400, error("Request body must be valid JSON"));
+        }
+
+        String updatedAt = Instant.now().toString();
+        try {
+            DDB.updateItem(UpdateItemRequest.builder()
+                    .tableName(TABLE_NAME)
+                    .key(Map.of("id", AttributeValue.fromS(id)))
+                    .conditionExpression("attribute_exists(id)")
+                    .updateExpression("SET payload = :p, updatedAt = :u")
+                    .expressionAttributeValues(Map.of(
+                            ":p", AttributeValue.fromS(MAPPER.writeValueAsString(parsed)),
+                            ":u", AttributeValue.fromS(updatedAt)))
+                    .build());
+        } catch (ConditionalCheckFailedException e) {
+            return json(404, error("No item found with id: " + id));
+        }
+
+        ObjectNode n = MAPPER.createObjectNode();
+        n.put("id", id);
+        n.set("payload", parsed);
+        n.put("updatedAt", updatedAt);
+        return json(200, n);
+    }
+
+    private APIGatewayV2HTTPResponse deleteItem(String id) {
+        if (id == null || id.isBlank()) {
+            return json(400, error("Item id is required"));
+        }
+        try {
+            DDB.deleteItem(DeleteItemRequest.builder()
+                    .tableName(TABLE_NAME)
+                    .key(Map.of("id", AttributeValue.fromS(id)))
+                    .conditionExpression("attribute_exists(id)")
+                    .build());
+        } catch (ConditionalCheckFailedException e) {
+            return json(404, error("No item found with id: " + id));
+        }
+
+        ObjectNode n = MAPPER.createObjectNode();
+        n.put("deleted", id);
+        return json(200, n);
     }
 
     private APIGatewayV2HTTPResponse listItems() throws Exception {

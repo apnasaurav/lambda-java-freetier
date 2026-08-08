@@ -106,7 +106,40 @@
       ]
     },
     {
-      "name": "4. List items (GET /items)",
+      "name": "4. Update item (PUT /items/{id})",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Saurav\",\n  \"role\": \"editor\",\n  \"level\": 5\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/items/{{itemId}}",
+          "host": [ "{{baseUrl}}" ],
+          "path": [ "items", "{{itemId}}" ]
+        },
+        "description": "Replace the payload of the item created earlier. Expect 200 with the new payload and an updatedAt timestamp."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('payload updated', () => pm.expect(b.payload.role).to.eql('editor'));",
+              "pm.test('has updatedAt', () => pm.expect(b.updatedAt).to.be.a('string'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. List items (GET /items)",
       "request": {
         "method": "GET",
         "header": [],
@@ -133,7 +166,7 @@
       ]
     },
     {
-      "name": "5. Get missing item (GET /items/does-not-exist)",
+      "name": "6. Get missing item (GET /items/does-not-exist)",
       "request": {
         "method": "GET",
         "header": [],
@@ -159,7 +192,7 @@
       ]
     },
     {
-      "name": "6. Create with invalid JSON (POST /items)",
+      "name": "7. Create with invalid JSON (POST /items)",
       "request": {
         "method": "POST",
         "header": [
@@ -185,6 +218,58 @@
               "pm.test('status is 400', () => pm.response.to.have.status(400));",
               "const b = pm.response.json();",
               "pm.test('reports invalid JSON', () => pm.expect(b.error).to.include('valid JSON'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Delete item (DELETE /items/{id})",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/items/{{itemId}}",
+          "host": [ "{{baseUrl}}" ],
+          "path": [ "items", "{{itemId}}" ]
+        },
+        "description": "Delete the item created/updated earlier using {{itemId}}. Expect 200 with the deleted id."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('returns deleted id', () => pm.expect(b.deleted).to.eql(pm.collectionVariables.get('itemId')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "9. Delete missing item (DELETE /items/does-not-exist)",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/items/does-not-exist",
+          "host": [ "{{baseUrl}}" ],
+          "path": [ "items", "does-not-exist" ]
+        },
+        "description": "Expect 404 when deleting an id that does not exist."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 404', () => pm.response.to.have.status(404));",
+              "const b = pm.response.json();",
+              "pm.test('reports not found', () => pm.expect(b.error).to.include('No item found'));"
             ]
           }
         }

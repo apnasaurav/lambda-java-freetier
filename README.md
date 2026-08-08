@@ -14,6 +14,8 @@ Minimal, framework-free Java 21 AWS Lambda REST API exposed through a **public L
 |--------|---------------|----------------------------------------------|---------|
 | POST   | `/items`      | Create an item from the JSON request body    | 201     |
 | GET    | `/items/{id}` | Fetch a single item by id                    | 200     |
+| PUT    | `/items/{id}` | Replace an existing item's payload           | 200     |
+| DELETE | `/items/{id}` | Delete an item by id                         | 200     |
 | GET    | `/items`      | List items (up to 50)                        | 200     |
 | GET    | `/`           | Usage info                                   | 200     |
 
@@ -63,6 +65,16 @@ curl "https://<your-id>.lambda-url.<region>.on.aws/items/<id>"
 List items:
 ```bash
 curl "https://<your-id>.lambda-url.<region>.on.aws/items"
+```
+Update an item (replaces the payload):
+```bash
+curl -X PUT "https://<your-id>.lambda-url.<region>.on.aws/items/<id>" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Saurav","role":"editor"}'
+```
+Delete an item:
+```bash
+curl -X DELETE "https://<your-id>.lambda-url.<region>.on.aws/items/<id>"
 ```
 
 ## Free-tier notes
