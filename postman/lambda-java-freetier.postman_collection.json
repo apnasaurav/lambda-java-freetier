@@ -1,0 +1,159 @@
+{
+  "info": {
+    "name": "lambda-java-freetier API",
+    "description": "Test requests for the native Java 21 AWS Lambda REST API (Function URL). Uses a collection variable {{baseUrl}} so you can point it at any deployment.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://xqnomfnf5mrvym7dqmhj2l34k40oyqvt.lambda-url.eu-north-1.on.aws",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Basic GET (no params)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/",
+          "host": [ "{{baseUrl}}" ],
+          "path": [ "" ]
+        },
+        "description": "Expect 200 with message 'Hello, world!' and parsedPayload null."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test(\"message is Hello, world!\", () => pm.expect(b.message).to.eql('Hello, world!'));",
+              "pm.test('parsedPayload is null', () => pm.expect(b.parsedPayload).to.eql(null));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. GET with name",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/?name=Saurav",
+          "host": [ "{{baseUrl}}" ],
+          "path": [ "" ],
+          "query": [
+            { "key": "name", "value": "Saurav" }
+          ]
+        },
+        "description": "Expect 200 with message 'Hello, Saurav!'."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test(\"message is Hello, Saurav!\", () => pm.expect(b.message).to.eql('Hello, Saurav!'));",
+              "pm.test('name echoed', () => pm.expect(b.queryParameters.name).to.eql('Saurav'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. GET with name + JSON payload",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/?name=Saurav&payload={\"role\":\"admin\",\"level\":3}",
+          "host": [ "{{baseUrl}}" ],
+          "path": [ "" ],
+          "query": [
+            { "key": "name", "value": "Saurav" },
+            { "key": "payload", "value": "{\"role\":\"admin\",\"level\":3}" }
+          ]
+        },
+        "description": "Expect 200; the payload string is parsed into parsedPayload as a JSON object."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('parsedPayload.role is admin', () => pm.expect(b.parsedPayload.role).to.eql('admin'));",
+              "pm.test('parsedPayload.level is 3', () => pm.expect(b.parsedPayload.level).to.eql(3));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. GET with invalid JSON payload",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/?payload=not-json",
+          "host": [ "{{baseUrl}}" ],
+          "path": [ "" ],
+          "query": [
+            { "key": "payload", "value": "not-json" }
+          ]
+        },
+        "description": "Expect 200; parsedPayload reports an 'invalid JSON' error object (tolerant parsing)."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('reports invalid JSON', () => pm.expect(b.parsedPayload.error).to.include('invalid JSON'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. POST (should be rejected 405)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/",
+          "host": [ "{{baseUrl}}" ],
+          "path": [ "" ]
+        },
+        "description": "Expect 405 Method Not Allowed since the handler only accepts GET."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 405', () => pm.response.to.have.status(405));",
+              "const b = pm.response.json();",
+              "pm.test('error mentions not allowed', () => pm.expect(b.error).to.include('not allowed'));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
