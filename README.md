@@ -5,7 +5,7 @@
 [![AWS Lambda](https://img.shields.io/badge/AWS-Lambda-FF9900?logo=awslambda&logoColor=white)](https://aws.amazon.com/lambda/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Minimal, layered **Spring Boot 3** REST API running on **Java 21 AWS Lambda**, exposed through a **public Lambda Function URL** (no API Gateway) and backed by **DynamoDB**. Ships with a full **CRUD** items API, **28 unit tests** across every layer, and **CI/CD** (GitHub Actions → OIDC → SAM), all inside the AWS Always Free Tier.
+Minimal, layered **Spring Boot 3** REST API running on **Java 21 AWS Lambda**, exposed through a **public Lambda Function URL** (no API Gateway) and backed by **DynamoDB**. Ships with a full **CRUD** items API, **31 unit tests** across every layer, and **CI/CD** (GitHub Actions → OIDC → SAM), all inside the AWS Always Free Tier.
 
 ## Architecture
 ```
@@ -34,6 +34,7 @@ Each concern lives in its own file, following conventional Spring layering:
 
 ```
 com.apnasaurav.lambda
+├── StreamLambdaHandler.java              # Lambda entry point (Function URL payload v2)
 ├── Application.java                      # @SpringBootApplication entry point
 ├── config
 │   └── DynamoDbConfig.java               # DynamoDbClient bean
@@ -69,7 +70,8 @@ engine change without touching the layers above it.
 - **DynamoDB (SimpleTable, 5/5 provisioned)** — persistence that stays inside the DynamoDB Always Free Tier (25 GB + 25 RCU/25 WCU).
 - **arm64 (Graviton)** — cheaper and free-tier eligible; the shaded JAR is architecture-independent.
 - **Lightweight DynamoDB client** — AWS SDK v2 with the `url-connection-client` (apache + netty excluded) to slim the JAR and cut cold-start time.
-- **Tested at every layer** — MockMvc for controllers, Mockito for service and repository. No AWS calls in the test suite, so `mvn test` runs offline in seconds.
+- **Tested at every layer** — MockMvc for controllers, Mockito for service and repository, plus a `@SpringBootTest` that starts the real context and a handler test driven by a genuine Function URL event. No AWS calls in the test suite, so `mvn test` runs offline in seconds.
+- **Cold start tradeoff** — Spring Boot costs roughly 5–6 s on a cold start; warm requests return in well under a second. The function runs at 1024 MB because Lambda scales CPU with memory, which shortens the cold start while staying far inside the free tier.
 
 ## API
 | Method | Path          | Description                                  | Success |
@@ -86,8 +88,10 @@ engine change without touching the layers above it.
 pom.xml                                  # deps + maven-shade-plugin (fat JAR)
 template.yaml                            # AWS SAM: Function + Function URL + DynamoDB table
 infra/github-oidc.yaml                   # OIDC provider + CI/CD deploy role
-src/main/java/com/apnasaurav/lambda/ApiHandler.java
-src/test/java/com/apnasaurav/lambda/ApiHandlerTest.java
+postman/                                 # Postman collection covering every endpoint
+src/main/java/com/apnasaurav/lambda/     # application code (see Architecture above)
+src/main/resources/application.properties
+src/test/java/com/apnasaurav/lambda/     # 31 JUnit 5 tests mirroring the same packages
 ```
 
 ## Build & test
