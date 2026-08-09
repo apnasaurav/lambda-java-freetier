@@ -108,6 +108,17 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.0</version>
+                <configuration>
+                    <!-- StreamLambdaHandlerTest boots the real Spring context, which
+                         builds a DynamoDbClient. The SDK resolves a region eagerly, so
+                         supply dummy values to keep the test hermetic (no calls are made). -->
+                    <environmentVariables>
+                        <AWS_REGION>eu-north-1</AWS_REGION>
+                        <AWS_ACCESS_KEY_ID>test</AWS_ACCESS_KEY_ID>
+                        <AWS_SECRET_ACCESS_KEY>test</AWS_SECRET_ACCESS_KEY>
+                        <TABLE_NAME>test-items</TABLE_NAME>
+                    </environmentVariables>
+                </configuration>
             </plugin>
 
             <!-- Package a flat fat JAR. Lambda's Java runtime cannot load Spring
