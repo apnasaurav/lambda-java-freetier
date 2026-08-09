@@ -7,6 +7,7 @@ import com.apnasaurav.lambda.exception.ItemNotFoundException;
 import com.apnasaurav.lambda.model.Item;
 import com.apnasaurav.lambda.repository.ItemRepository;
 import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -31,6 +32,12 @@ public class ItemServiceImpl implements ItemService {
     private final Supplier<String> idGenerator;
     private final Clock clock;
 
+    /**
+     * Constructor used by Spring. Explicitly annotated because the class also
+     * exposes a package-private constructor for tests, and with more than one
+     * candidate Spring will not guess which to autowire.
+     */
+    @Autowired
     public ItemServiceImpl(ItemRepository itemRepository) {
         this(itemRepository, () -> UUID.randomUUID().toString(), Clock.systemUTC());
     }

@@ -5,13 +5,23 @@
 [![AWS Lambda](https://img.shields.io/badge/AWS-Lambda-FF9900?logo=awslambda&logoColor=white)](https://aws.amazon.com/lambda/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Minimal, framework-free **Java 21** AWS Lambda REST API exposed through a **public Lambda Function URL** (no API Gateway) and backed by **DynamoDB**. Ships with a full **CRUD** items API, **unit tests**, and **CI/CD** (GitHub Actions → OIDC → SAM), all inside the AWS Always Free Tier.
+Minimal, layered **Spring Boot 3** REST API running on **Java 21 AWS Lambda**, exposed through a **public Lambda Function URL** (no API Gateway) and backed by **DynamoDB**. Ships with a full **CRUD** items API, **28 unit tests** across every layer, and **CI/CD** (GitHub Actions → OIDC → SAM), all inside the AWS Always Free Tier.
 
 ## Architecture
 ```
         HTTPS (public)
 Client ───────────────▶ Lambda Function URL ──▶ AWS Lambda (Java 21, arm64)
-                          AuthType: NONE            │  ApiHandler (router)
+                          AuthType: NONE            │
+                                                    │  serverless-java-container
+                                                    │  boots Spring Boot once per
+                                                    ▼  container, then dispatches
+                                          Spring MVC  @RestController
+                                                    │
+                                            ItemService  (business rules)
+                                                    │
+                                          ItemRepository (interface)
+                                                    │
+                                       DynamoDbItemRepository
                                                     ▼
                                               Amazon DynamoDB
                                           (lambda-java-freetier-items)
@@ -19,13 +29,47 @@ Client ───────────────▶ Lambda Function URL ─�
 CI/CD:  git push main ─▶ GitHub Actions ─▶ OIDC assume-role (no stored keys) ─▶ sam deploy
 ```
 
+## Package structure
+Each concern lives in its own file, following conventional Spring layering:
+
+```
+com.apnasaurav.lambda
+├── Application.java                      # @SpringBootApplication entry point
+├── config
+│   └── DynamoDbConfig.java               # DynamoDbClient bean
+├── controller
+│   ├── ItemController.java               # REST endpoints for /items
+│   └── InfoController.java               # root usage endpoint
+├── service
+│   ├── ItemService.java                  # business-logic contract
+│   └── ItemServiceImpl.java              # ids, timestamps, not-found rules
+├── repository
+│   ├── ItemRepository.java               # persistence contract
+│   └── DynamoDbItemRepository.java       # DynamoDB implementation
+├── model
+│   └── Item.java                         # domain model
+├── dto
+│   ├── ItemResponse.java  ItemListResponse.java
+│   ├── DeleteResponse.java  InfoResponse.java
+│   └── ErrorResponse.java
+└── exception
+    ├── ItemNotFoundException.java        # -> 404
+    ├── InvalidPayloadException.java      # -> 400
+    └── GlobalExceptionHandler.java       # uniform JSON error bodies
+```
+
+**Why interfaces for the service and repository?** The controller depends on
+`ItemService` and the service on `ItemRepository`, never on DynamoDB directly.
+That keeps business rules testable with plain mocks and would let the storage
+engine change without touching the layers above it.
+
 ## Why this design
-- **No Spring Boot** — plain `aws-lambda-java-core` + `aws-lambda-java-events`, so memory overhead and cold starts stay small.
+- **Spring Boot on Lambda** — real `@RestController` / `@Service` / `@Repository` layering, run serverlessly via `aws-serverless-java-container`, so there is no always-on server to pay for.
 - **Function URL, AuthType: NONE** — a permanently free public HTTPS endpoint; avoids API Gateway request charges. See [Security](#security) for the tradeoff.
 - **DynamoDB (SimpleTable, 5/5 provisioned)** — persistence that stays inside the DynamoDB Always Free Tier (25 GB + 25 RCU/25 WCU).
 - **arm64 (Graviton)** — cheaper and free-tier eligible; the shaded JAR is architecture-independent.
 - **Lightweight DynamoDB client** — AWS SDK v2 with the `url-connection-client` (apache + netty excluded) to slim the JAR and cut cold-start time.
-- **Tested & injectable** — the handler takes an injectable `DynamoDbClient`, so routes are covered by fast JUnit 5 + Mockito unit tests (no AWS calls).
+- **Tested at every layer** — MockMvc for controllers, Mockito for service and repository. No AWS calls in the test suite, so `mvn test` runs offline in seconds.
 
 ## API
 | Method | Path          | Description                                  | Success |
