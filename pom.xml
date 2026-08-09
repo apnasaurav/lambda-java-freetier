@@ -6,26 +6,32 @@
 
     <groupId>com.apnasaurav</groupId>
     <artifactId>lambda-java-freetier</artifactId>
-    <version>1.0.0</version>
+    <version>2.0.0</version>
     <packaging>jar</packaging>
     <name>lambda-java-freetier</name>
-    <description>Minimal native AWS Lambda Java REST API behind a Function URL</description>
+    <description>Spring Boot 3 REST API running on AWS Lambda behind a public Function URL</description>
 
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
-        <aws.lambda.core.version>1.2.3</aws.lambda.core.version>
-        <aws.lambda.events.version>3.11.6</aws.lambda.events.version>
-        <jackson.version>2.17.2</jackson.version>
+        <spring.boot.version>3.4.5</spring.boot.version>
         <aws.sdk.version>2.28.16</aws.sdk.version>
-        <junit.version>5.11.0</junit.version>
-        <mockito.version>5.14.1</mockito.version>
+        <!-- Adapter that boots Spring MVC inside a Lambda invocation -->
+        <aws.serverless.container.version>2.1.5</aws.serverless.container.version>
     </properties>
 
     <dependencyManagement>
         <dependencies>
-            <!-- AWS SDK v2 BOM aligns all software.amazon.awssdk versions -->
+            <!-- Spring Boot BOM: aligns Spring, Jackson, Tomcat and test versions -->
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${spring.boot.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- AWS SDK v2 BOM: aligns all software.amazon.awssdk versions -->
             <dependency>
                 <groupId>software.amazon.awssdk</groupId>
                 <artifactId>bom</artifactId>
@@ -37,25 +43,18 @@
     </dependencyManagement>
 
     <dependencies>
-        <!-- Core Lambda programming model (RequestHandler, Context) -->
+        <!-- Spring MVC: @RestController, validation, Jackson JSON -->
         <dependency>
-            <groupId>com.amazonaws</groupId>
-            <artifactId>aws-lambda-java-core</artifactId>
-            <version>${aws.lambda.core.version}</version>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
-        <!-- Event/response POJOs incl. APIGatewayV2HTTPEvent (Function URL v2 payload) -->
+        <!-- Runs the Spring Boot app inside AWS Lambda and translates
+             Function URL (API Gateway v2) events into servlet requests. -->
         <dependency>
-            <groupId>com.amazonaws</groupId>
-            <artifactId>aws-lambda-java-events</artifactId>
-            <version>${aws.lambda.events.version}</version>
-        </dependency>
-
-        <!-- Lightweight JSON processing -->
-        <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-databind</artifactId>
-            <version>${jackson.version}</version>
+            <groupId>com.amazonaws.serverless</groupId>
+            <artifactId>aws-serverless-java-container-springboot3</artifactId>
+            <version>${aws.serverless.container.version}</version>
         </dependency>
 
         <!-- DynamoDB (AWS SDK v2), using the lightweight URL-connection HTTP client
@@ -80,23 +79,10 @@
             <artifactId>url-connection-client</artifactId>
         </dependency>
 
-        <!-- Unit testing -->
+        <!-- JUnit 5, Mockito, AssertJ and MockMvc -->
         <dependency>
-            <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter</artifactId>
-            <version>${junit.version}</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.mockito</groupId>
-            <artifactId>mockito-core</artifactId>
-            <version>${mockito.version}</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.mockito</groupId>
-            <artifactId>mockito-junit-jupiter</artifactId>
-            <version>${mockito.version}</version>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -104,11 +90,17 @@
     <build>
         <finalName>lambda-java-freetier</finalName>
         <plugins>
-            <!-- Compile against Java 21 -->
+            <!-- Compile against Java 21. -parameters keeps constructor/@PathVariable
+                 argument names available for Spring's reflection-based binding
+                 (spring-boot-starter-parent enables this by default; this project
+                 imports the BOM instead, so it is set explicitly). -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.13.0</version>
+                <configuration>
+                    <parameters>true</parameters>
+                </configuration>
             </plugin>
 
             <!-- Run JUnit 5 tests -->
@@ -118,7 +110,9 @@
                 <version>3.5.0</version>
             </plugin>
 
-            <!-- Package everything into one deployable fat/shadow JAR -->
+            <!-- Package a flat fat JAR. Lambda's Java runtime cannot load Spring
+                 Boot's nested BOOT-INF layout, so maven-shade-plugin is used
+                 instead of spring-boot-maven-plugin:repackage. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-shade-plugin</artifactId>
@@ -146,6 +140,20 @@
                     <transformers>
                         <!-- Merge META-INF/services entries instead of clobbering them -->
                         <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                        <!-- Spring discovery files exist in many jars and must be concatenated,
+                             otherwise auto-configuration silently breaks in the shaded JAR. -->
+                        <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                            <resource>META-INF/spring.handlers</resource>
+                        </transformer>
+                        <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                            <resource>META-INF/spring.schemas</resource>
+                        </transformer>
+                        <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                            <resource>META-INF/spring.factories</resource>
+                        </transformer>
+                        <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                            <resource>META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports</resource>
+                        </transformer>
                     </transformers>
                 </configuration>
                 <executions>

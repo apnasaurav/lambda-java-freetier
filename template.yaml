@@ -1,13 +1,13 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  Minimal native Java 21 Lambda REST API exposed via a public Function URL.
-  Designed to stay inside the AWS Always Free Tier.
+  Spring Boot 3 REST API running on Java 21 Lambda, exposed via a public
+  Function URL and backed by DynamoDB. Designed to stay inside the AWS Always Free Tier.
 
 Globals:
   Function:
-    Timeout: 10
-    MemorySize: 256
+    Timeout: 30
+    MemorySize: 1024
 
 Resources:
   # DynamoDB table storing items. Provisioned 5/5 stays within the
@@ -30,11 +30,19 @@ Resources:
       Runtime: java21
       # Fat JAR produced by maven-shade-plugin (mvn package)
       CodeUri: target/lambda-java-freetier.jar
-      Handler: com.apnasaurav.lambda.ApiHandler::handleRequest
-      MemorySize: 256
+      # The AWS serverless-java-container adapter boots Spring Boot once per
+      # container and dispatches each Function URL request into Spring MVC.
+      Handler: com.amazonaws.serverless.proxy.spring.SpringDelegatingLambdaContainerHandler
+      # Spring Boot needs more headroom than the plain handler did. Lambda scales
+      # CPU with memory, so 1024 MB actually shortens cold starts and keeps the
+      # billed duration (and therefore free-tier usage) low.
+      MemorySize: 1024
+      Timeout: 30
       Environment:
         Variables:
           TABLE_NAME: !Ref ItemsTable
+          # Tells the adapter which @SpringBootApplication class to bootstrap.
+          MAIN_CLASS: com.apnasaurav.lambda.Application
       Policies:
         # Grants the function CRUD access to just this table.
         - DynamoDBCrudPolicy:
