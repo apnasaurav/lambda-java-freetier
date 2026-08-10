@@ -18,8 +18,13 @@ Parameters:
     AllowedValues: [ 'true', 'false' ]
     Default: 'true'
     Description: >
-      Set to 'false' if an OIDC provider for token.actions.githubusercontent.com
-      already exists in this account (only one per account is allowed).
+      Set to 'false' ONLY if an OIDC provider for token.actions.githubusercontent.com
+      already exists in this account and was created outside this stack (only one
+      provider per account is allowed).
+      WARNING: if this stack created the provider, do not flip this to 'false' on a
+      later update. CloudFormation would delete the provider it owns, and every
+      GitHub Actions deploy then fails with "The web identity token provided could
+      not be validated". Re-deploy with 'true' to recreate it.
 
 Conditions:
   ShouldCreateProvider: !Equals [ !Ref CreateOIDCProvider, 'true' ]
