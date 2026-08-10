@@ -83,11 +83,15 @@ engine change without touching the layers above it.
 | GET    | `/items`      | List items (up to 50)                        | 200     |
 | GET    | `/`           | Usage info                                   | 200     |
 
+Full reference — request/response examples, the error contract, and documented
+limitations — is in **[docs/API.md](docs/API.md)**.
+
 ## Project structure
 ```
 pom.xml                                  # deps + maven-shade-plugin (fat JAR)
 template.yaml                            # AWS SAM: Function + Function URL + DynamoDB table
 infra/github-oidc.yaml                   # OIDC provider + CI/CD deploy role
+docs/API.md                              # full API reference
 postman/                                 # Postman collection covering every endpoint
 src/main/java/com/apnasaurav/lambda/     # application code (see Architecture above)
 src/main/resources/application.properties
