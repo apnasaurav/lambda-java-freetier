@@ -126,6 +126,20 @@ Resources:
                   - s3:PutBucketVersioning
                   - s3:PutEncryptionConfiguration
                 Resource: '*'
+              # Needed so CloudFormation can manage the function's log group
+              # and cap its retention.
+              - Sid: CloudWatchLogsManage
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:DeleteLogGroup
+                  - logs:DescribeLogGroups
+                  - logs:PutRetentionPolicy
+                  - logs:DeleteRetentionPolicy
+                  - logs:TagResource
+                  - logs:UntagResource
+                  - logs:ListTagsForResource
+                Resource: '*'
 
 Outputs:
   RoleArn:
